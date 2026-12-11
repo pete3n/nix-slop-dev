@@ -31,7 +31,6 @@
       ];
       darwinSystems = [
         "aarch64-darwin"
-        "x86_64-darwin"
       ];
       allSystems = linuxSystems ++ darwinSystems;
       forAllSystems = nixpkgs.lib.genAttrs allSystems;
@@ -707,7 +706,7 @@
           pkgs:
           let
             system = pkgs.stdenv.hostPlatform.system;
-            isDarwin = pkgs.stdenv.isDarwin;
+            isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
           in
           import ./lib/slop-env {
             inherit pkgs;
