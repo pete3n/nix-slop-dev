@@ -2,7 +2,7 @@
   description = "Neovim plugin development with jailed Claude Code";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     flake-utils.url = "github:numtide/flake-utils";
     gen-luarc.url = "github:mrcjkb/nix-gen-luarc-json";
     nix-slop-dev.url = "github:pete3n/nix-slop-dev";
@@ -20,7 +20,6 @@
         "x86_64-linux"
         "aarch64-linux"
         "aarch64-darwin"
-        "x86_64-darwin"
       ];
       neovim-overlay = import ./slop-env/nix/neovim-overlay.nix { inherit inputs; };
     in
