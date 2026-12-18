@@ -262,8 +262,8 @@ let
     # Grants the filesystem reads a network-using process needs on macOS,
     # plus loopback-only network-bind + network-inbound for processes
     # that need to receive an inbound connection (e.g. claude-code's
-    # OAuth callback server). The Sandbox boundary (ADR-0003: proxy +
-    # Seatbelt loopback pin) governs outbound traffic on its own; this
+    # OAuth callback server). The Sandbox boundary (ADR-0003: proxy for
+    # off-machine traffic, loopback open) governs outbound traffic; this
     # combinator does not emit any network-outbound rules. macOS DNS
     # lookup reads /etc/resolv.conf and /etc/hosts (canonical:
     # /private/etc); both are regular files, hence (literal …). TLS

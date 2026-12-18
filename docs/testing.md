@@ -135,10 +135,11 @@ header also lists its risk points; summary:
 - Start with **Fedora** — that's where the SELinux `/nix`-label HITL bugs lived.
 
 **macOS (`bash ci/macos-functional.sh` on a mac):**
-- curl honouring the wrapper proxy for a `127.0.0.1` stub URL; if it bypasses
-  the proxy for localhost, `net-deny` fails — switch the stub to the LAN IP
-  (`ipconfig getifaddr en0`).
-- `net-deny-raw` assumes Seatbelt allows only the proxy's loopback port.
+- The stubs listen on the runner's LAN IP, not loopback: loopback is open
+  inside the Sandbox, so only an off-loopback address exercises the proxy.
+- `net-deny-raw` / `net-deny-udp` assume Seatbelt treats only loopback
+  addresses as `localhost`, so a direct connect to the host's own LAN IP is
+  still denied.
 
 ## Open work (TDD-able units)
 

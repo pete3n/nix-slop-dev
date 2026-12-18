@@ -16,6 +16,13 @@
 # blanket allow shadows the explicit deny and outbound traffic escapes
 # the proxy pin.
 #
+# Loopback (127.0.0.1 / ::1) is open on any port, matching Linux's
+# IPAddressAllow=127.0.0.0/8 and ADR-0003/ADR-0012: agents need it for
+# their own local servers (newer opencode `run` talks to one on a
+# kernel-picked port) and for Local AI endpoints on 127.0.0.1:<port>.
+# Everything off the machine still has to go through the proxy. The
+# proxy-port rule is kept so the proxy pin stays explicit in the profile.
+#
 # jailFragment is optional and spliced verbatim after the network rules.
 # It carries the Jail's filesystem profile fragment so a single sandbox-exec
 # enforces both boundaries (issue 11). Empty by default — the Sandbox
@@ -29,6 +36,7 @@ let
       (allow default)
       (deny network-outbound)
       (allow network-outbound (remote ip "localhost:${portToken}"))
+      (allow network-outbound (remote ip "localhost:*"))
     ''
     + jailFragment;
 in

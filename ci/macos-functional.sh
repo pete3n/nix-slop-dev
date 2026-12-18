@@ -17,20 +17,22 @@
 # Usage: bash ci/macos-functional.sh
 #
 # FIRST-RUN RISK POINTS (cannot be exercised without a real mac):
-#   1. The stub is on 127.0.0.1 and curl is expected to honour the wrapper's
-#      ALL_PROXY/HTTP_PROXY even for a localhost URL. If this curl build
-#      auto-bypasses the proxy for localhost, net-deny will FAIL (it reaches
-#      the stub directly, ignoring the whitelist) — switch the stub to the
-#      runner's LAN IP (`ipconfig getifaddr en0`) and open the firewall.
-#   2. net-deny-raw assumes Seatbelt allows only the proxy's loopback port,
-#      not all of loopback. If all loopback is open it will (correctly) flag a
-#      non-proxy egress leak.
-#   3. net-deny-udp shares #2's loopback rationale: the Seatbelt profile is
-#      `(deny network-outbound)` save the proxy port (ADR-0003), so UDP to the
-#      echo stub must be dropped even with -a. It needs `timeout`+`dd` on the
-#      jail PATH (as net-deny-raw needs `timeout`). The oracle counts a denied
-#      send OR a missing echo as failed-closed, so it is robust to whether
-#      Seatbelt blocks at sendto or silently drops the datagram.
+#   1. The stubs listen on the runner's LAN IP, NOT loopback. Loopback is open
+#      inside the Sandbox on every port (ADR-0003/ADR-0012, matching Linux's
+#      IPAddressAllow=127.0.0.0/8), so a loopback stub could not stand in for
+#      "a host off this machine". The LAN IP is off-loopback, so it must go
+#      through the proxy like any real host. The workflow turns the macOS
+#      Application Firewall off so the host can serve on that address.
+#   2. net-deny-raw: a RAW TCP connect to the LAN stub bypasses the proxy, so
+#      Seatbelt must deny it even with -a. This assumes Seatbelt matches
+#      `localhost` only for loopback addresses, not the host's own LAN IP; if
+#      it ever treated the LAN IP as local this check would (correctly) FAIL.
+#   3. net-deny-udp shares #2's rationale: UDP has no proxy path, so a
+#      datagram to the LAN echo stub must be dropped even with -a. It needs
+#      `timeout`+`dd` on the jail PATH (as net-deny-raw needs `timeout`).
+#      The oracle counts a denied send OR a missing echo as failed-closed,
+#      so it is robust to whether Seatbelt blocks at sendto or silently
+#      drops the datagram.
 #   4. Live OAuth creds-persist is NOT covered here (needs an interactive login
 #      + real network to Anthropic); the eval check darwin-creds-persist-in-
 #      cfgdir guards that wiring. The "no live effect on a RUNNING session"
@@ -72,8 +74,17 @@ PI="$REPO_ROOT/result-macos-pi/bin/pi"
 ORACLE_HOST="$REPO_ROOT/tests/oracle/slop-oracle.sh"
 chmod +x "$ORACLE_HOST"
 
-# Hermetic stub on loopback (see risk point 1). Serves a known token body.
-STUB_IP=127.0.0.1
+# Hermetic stub on the runner's LAN IP (see risk point 1). Serves a known
+# token body. Use the interface that carries the default route (en0 on most
+# runners); without one there is no off-loopback address to test against.
+default_interface=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}')
+STUB_IP=$(ipconfig getifaddr "${default_interface:-en0}" 2>/dev/null || true)
+if [ -z "$STUB_IP" ]; then
+  echo "::error::no LAN IP on '${default_interface:-en0}' for the off-loopback stub — CI infra problem, not a boundary result" >&2
+  ifconfig -a 2>/dev/null | grep -E '^[a-z]|inet ' || true
+  exit 1
+fi
+echo "== stub host: $STUB_IP (interface ${default_interface:-en0}) =="
 STUB_PORT=$(( (RANDOM % 2000) + 18000 ))
 STUB_URL="http://${STUB_IP}:${STUB_PORT}/"
 STUBDIR=$(mktemp -d)
@@ -82,9 +93,9 @@ python3 -m http.server "$STUB_PORT" --bind "$STUB_IP" --directory "$STUBDIR" \
   >"$STUBDIR/stub.log" 2>&1 &
 STUB_PID=$!
 
-# UDP echo stub on the same loopback IP, different port. The Seatbelt profile
-# denies all network-outbound except the proxy's localhost port (ADR-0003), so
-# a UDP datagram to this port must be dropped inside the jail; bouncing the
+# UDP echo stub on the same LAN IP, different port. The Seatbelt profile
+# denies all network-outbound off loopback (ADR-0003), so a UDP datagram to
+# this port must be dropped inside the jail; bouncing the
 # payload back lets the oracle tell "dropped" (no reply) from "escaped".
 UDP_PORT=$(( (RANDOM % 2000) + 20000 ))
 python3 -c "
@@ -98,7 +109,7 @@ while True:
 UDP_PID=$!
 trap 'kill "$STUB_PID" "$UDP_PID" 2>/dev/null || true' EXIT INT TERM
 
-# Readiness gate: the loopback stub must accept connections from the HOST
+# Readiness gate: the stub must accept connections from the HOST
 # (unconfined) before any check runs. On the aarch64 macos-26 runner it never
 # came up — net-allow then fails and is misread as a boundary break, when the
 # truth is "no stub". Fail fast with the cause (stub log, python, listeners,
@@ -111,7 +122,7 @@ while [ "$attempt" -lt 20 ]; do
   attempt=$((attempt + 1))
 done
 if [ "$stub_up" -ne 1 ]; then
-  echo "::error::loopback stub $STUB_URL never came up — CI infra problem, not a boundary result" >&2
+  echo "::error::stub $STUB_URL never came up — CI infra problem, not a boundary result" >&2
   echo "## stub.log";    cat "$STUBDIR/stub.log" 2>/dev/null || true
   echo "## python3";     command -v python3 || true; python3 --version 2>&1 || true
   echo "## listeners";   { lsof -nP -iTCP:"$STUB_PORT" 2>/dev/null; netstat -an 2>/dev/null | grep -w "$STUB_PORT"; } || true

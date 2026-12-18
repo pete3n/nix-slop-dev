@@ -177,11 +177,12 @@ jobs:
             experimental-features = nix-command flakes
             accept-flake-config = true
 
-      # The macos-26 runner drops loopback TCP to the test stub/proxy
-      # (net-allow times out; the host can't reach its own stub). The macOS
-      # Application Firewall is the prime suspect and is irrelevant to what we
-      # test (a hermetic loopback boundary), so record its state and disable it.
-      # Harmless on runners where it was already off.
+      # The test stubs listen on the runner's LAN IP (loopback is open inside
+      # the Sandbox, so it can't stand in for an off-machine host). The macOS
+      # Application Firewall can block the host serving on that address, and
+      # the macos-26 runner already dropped TCP to the old loopback stub with
+      # it on. It is irrelevant to what we test, so record its state and
+      # disable it. Harmless on runners where it was already off.
       - name: disable macOS Application Firewall
         run: |
           fw=/usr/libexec/ApplicationFirewall/socketfilterfw
@@ -191,7 +192,7 @@ jobs:
           echo "after:";  sudo "$fw" --getglobalstate --getstealthmode || true
 
       # The mac runner IS the Darwin host — no nested VM. Builds the Darwin
-      # Slop Env, stands up a loopback stub, and runs the shared oracle under
+      # Slop Env, stands up a LAN-IP stub, and runs the shared oracle under
       # the sandboxed-jailed wrapper so Seatbelt actually enforces.
       - name: macOS functional
         run: bash ci/macos-functional.sh
