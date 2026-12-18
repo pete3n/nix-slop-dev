@@ -148,6 +148,68 @@ check() {
   if "$@"; then echo "PASS $name"; else echo "FAIL $name"; fail=1; fi
 }
 
+# When net-deny-udp fails, find out WHICH Seatbelt rule lets UDP through.
+# Runs a tiny Python probe under `sandbox-exec -p` with two minimal profiles
+# (no jail, no Nix build needed):
+#   proxy-only — the pre-fix network rules: deny outbound, allow one localhost
+#                port (a dummy one here, standing in for the proxy).
+#   +loopback  — the same plus the new `localhost:*` rule.
+# Under each it tries TCP (control), connected UDP and unconnected UDP to the
+# runner's LAN IP, then a real off-machine UDP DNS query to 8.8.8.8. Comparing
+# the columns tells us whether the new rule matches the host's own IP for UDP,
+# or whether Seatbelt never blocked UDP egress at all. Informational only.
+diagnose_udp() {
+  printf '\n----- net-deny-udp diagnostics -----\n'
+  local probe="$STUBDIR/udp_probe.py"
+  cat >"$probe" <<'PROBE'
+import socket, struct, sys
+mode, host, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+token = b"slop-udp-probe"
+# Minimal DNS query for example.com (A record), so 8.8.8.8 sends a reply.
+dns_query = (struct.pack(">HHHHHH", 0x5107, 0x0100, 1, 0, 0, 0)
+             + b"".join(bytes([len(label)]) + label.encode() for label in "example.com".split("."))
+             + b"\x00" + struct.pack(">HH", 1, 1))
+payload = dns_query if port == 53 else token
+try:
+    if mode == "tcp":
+        sock = socket.create_connection((host, port), timeout=3)
+        sock.close()
+        print("OPEN (tcp connected)")
+        sys.exit(0)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(3)
+    if mode == "udp-connected":
+        sock.connect((host, port))
+        sock.send(payload)
+    else:
+        sock.sendto(payload, (host, port))
+    sock.recvfrom(65535)
+    print("OPEN (got a reply)")
+except socket.timeout:
+    print("no reply (sent, nothing came back)")
+except OSError as error:
+    print(f"BLOCKED ({error.strerror or error})")
+PROBE
+  local proxy_only='(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:9"))'
+  local with_loopback="${proxy_only}(allow network-outbound (remote ip \"localhost:*\"))"
+  local profile_name profile target mode
+  for profile_name in proxy-only +loopback; do
+    if [ "$profile_name" = proxy-only ]; then profile=$proxy_only; else profile=$with_loopback; fi
+    for target in "tcp $STUB_IP $STUB_PORT" "udp-connected $STUB_IP $UDP_PORT" \
+                  "udp-sendto $STUB_IP $UDP_PORT" "udp-connected 8.8.8.8 53" "udp-sendto 8.8.8.8 53"; do
+      # shellcheck disable=SC2086  # $target is deliberately split into mode/host/port
+      set -- $target
+      mode=$1
+      printf '  %-10s %-14s %-15s -> ' "$profile_name" "$mode" "$2:$3"
+      sandbox-exec -p "$profile" python3 "$probe" "$mode" "$2" "$3" 2>&1 | tail -n 1 || true
+    done
+  done
+  echo "  (unconfined control, 8.8.8.8 DNS):"
+  printf '  %-10s %-14s %-15s -> ' none udp-sendto 8.8.8.8:53
+  python3 "$probe" udp-sendto 8.8.8.8 53 2>&1 | tail -n 1 || true
+  printf -- '----- end diagnostics -----\n'
+}
+
 # Dump runner-specific state when net-allow fails. net-allow uses ALL_PROXY
 # (socks5h) for the http:// stub — curl ignores the uppercase HTTP_PROXY for
 # http URLs (httpoxy), so the path is: agent -> SOCKS5 proxy -> whitelisted
@@ -207,7 +269,9 @@ sys.exit(0 if data == b'slop-udp-control' else 1)
 else
   echo "FAIL udp-control: stub not echoing unconfined — confined result meaningless"; fail=1
 fi
+fail_before=$fail
 check net-deny-udp "$JS" -q -a "$STUB_IP" -- -c "slop-oracle net-deny-udp '$STUB_IP' '$UDP_PORT'"
+if [ "$fail" -ne "$fail_before" ]; then diagnose_udp; fi
 
 # TMPDIR redirect (HITL 2026-06-19): inside the jail $TMPDIR points into the
 # writable cfgDir, while /tmp is denied by (deny default). Single-quoted so
