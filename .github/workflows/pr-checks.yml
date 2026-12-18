@@ -59,6 +59,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # GitHub's Linux runners start with only ~20-30 GB free, but a cold
+      # build of this flake (hunk + opencode bun2nix trees, the nvim template's
+      # closure) needs far more scratch space for build-time deps — after a
+      # nixpkgs bump the cache is stale and nearly everything rebuilds. Delete
+      # preinstalled toolchains we never use (.NET, Android SDK, Haskell,
+      # CodeQL, Docker images) to win back ~30 GB. Runs before Nix is
+      # installed because the store lives on this same disk.
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h /
+
       - uses: cachix/install-nix-action@v30
         with:
           extra_nix_config: |
@@ -110,7 +126,7 @@ jobs:
       # system and cross-evaluates the others, failing on the first eval or
       # build regression. Does NOT touch `functionalTests` (non-standard output).
       - name: nix flake check
-        run: nix flake check -L
+        run: nix flake check -L --keep-going
 
       # Pin the check closures as GC roots before the post-run cache save.
       #
