@@ -22,6 +22,11 @@
 # kernel-picked port) and for Local AI endpoints on 127.0.0.1:<port>.
 # Everything off the machine still has to go through the proxy. The
 # proxy-port rule is kept so the proxy pin stays explicit in the profile.
+# Caveat: Seatbelt's `localhost` also matches the Mac's OWN other addresses
+# (e.g. its Wi-Fi/LAN IP), measured on macOS 15 and 26 — so a service on
+# this Mac that listens only on its LAN IP is reachable too. Nothing can
+# leave the machine through this rule, and SBPL only accepts `*` or
+# `localhost` as the host, so there is no narrower spelling.
 #
 # jailFragment is optional and spliced verbatim after the network rules.
 # It carries the Jail's filesystem profile fragment so a single sandbox-exec

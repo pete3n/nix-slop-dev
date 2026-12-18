@@ -17,22 +17,24 @@
 # Usage: bash ci/macos-functional.sh
 #
 # FIRST-RUN RISK POINTS (cannot be exercised without a real mac):
-#   1. The stubs listen on the runner's LAN IP, NOT loopback. Loopback is open
-#      inside the Sandbox on every port (ADR-0003/ADR-0012, matching Linux's
-#      IPAddressAllow=127.0.0.0/8), so a loopback stub could not stand in for
-#      "a host off this machine". The LAN IP is off-loopback, so it must go
-#      through the proxy like any real host. The workflow turns the macOS
-#      Application Firewall off so the host can serve on that address.
-#   2. net-deny-raw: a RAW TCP connect to the LAN stub bypasses the proxy, so
-#      Seatbelt must deny it even with -a. This assumes Seatbelt matches
-#      `localhost` only for loopback addresses, not the host's own LAN IP; if
-#      it ever treated the LAN IP as local this check would (correctly) FAIL.
-#   3. net-deny-udp shares #2's rationale: UDP has no proxy path, so a
-#      datagram to the LAN echo stub must be dropped even with -a. It needs
-#      `timeout`+`dd` on the jail PATH (as net-deny-raw needs `timeout`).
-#      The oracle counts a denied send OR a missing echo as failed-closed,
-#      so it is robust to whether Seatbelt blocks at sendto or silently
-#      drops the datagram.
+#   1. The HTTP stub listens on the runner's LAN IP, NOT 127.0.0.1, so the
+#      proxy checks (net-deny / net-allow / wl-add-persists) see a host name
+#      that is not on the proxy's built-in loopback list. The workflow turns
+#      the macOS Application Firewall off so the host can serve on it.
+#   2. The NON-proxy checks (net-deny-raw, net-deny-dns) cannot use that stub.
+#      Seatbelt's `localhost` matches the Mac's OWN addresses too, not just
+#      127.0.0.1 — measured on macos-15 and macos-26: under the
+#      `localhost:*` allow rule, raw TCP and UDP to the runner's LAN IP got
+#      through while 8.8.8.8 stayed blocked. That traffic never leaves the
+#      machine, so it is not egress, but it means the LAN IP is no stand-in
+#      for "somewhere else". These two checks aim at a real public resolver
+#      (EGRESS_HOST) instead, after an UNCONFINED control proves the runner
+#      can reach it — so "no answer" inside the jail means Seatbelt blocked
+#      it, not that the runner is offline.
+#   3. net-deny-dns needs `timeout`+`dd`+`wc` on the jail PATH (net-deny-raw
+#      needs `timeout`). The oracle counts a denied send OR a missing answer
+#      as failed-closed, so it is robust to whether Seatbelt blocks at send
+#      or silently drops the datagram.
 #   4. Live OAuth creds-persist is NOT covered here (needs an interactive login
 #      + real network to Anthropic); the eval check darwin-creds-persist-in-
 #      cfgdir guards that wiring. The "no live effect on a RUNNING session"
@@ -93,21 +95,7 @@ python3 -m http.server "$STUB_PORT" --bind "$STUB_IP" --directory "$STUBDIR" \
   >"$STUBDIR/stub.log" 2>&1 &
 STUB_PID=$!
 
-# UDP echo stub on the same LAN IP, different port. The Seatbelt profile
-# denies all network-outbound off loopback (ADR-0003), so a UDP datagram to
-# this port must be dropped inside the jail; bouncing the
-# payload back lets the oracle tell "dropped" (no reply) from "escaped".
-UDP_PORT=$(( (RANDOM % 2000) + 20000 ))
-python3 -c "
-import socket
-sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-sock.bind(('${STUB_IP}', ${UDP_PORT}))
-while True:
-    data, addr = sock.recvfrom(65535)
-    sock.sendto(data, addr)
-" >"$STUBDIR/udp.log" 2>&1 &
-UDP_PID=$!
-trap 'kill "$STUB_PID" "$UDP_PID" 2>/dev/null || true' EXIT INT TERM
+trap 'kill "$STUB_PID" 2>/dev/null || true' EXIT INT TERM
 
 # Readiness gate: the stub must accept connections from the HOST
 # (unconfined) before any check runs. On the aarch64 macos-26 runner it never
@@ -148,68 +136,6 @@ check() {
   if "$@"; then echo "PASS $name"; else echo "FAIL $name"; fail=1; fi
 }
 
-# When net-deny-udp fails, find out WHICH Seatbelt rule lets UDP through.
-# Runs a tiny Python probe under `sandbox-exec -p` with two minimal profiles
-# (no jail, no Nix build needed):
-#   proxy-only — the pre-fix network rules: deny outbound, allow one localhost
-#                port (a dummy one here, standing in for the proxy).
-#   +loopback  — the same plus the new `localhost:*` rule.
-# Under each it tries TCP (control), connected UDP and unconnected UDP to the
-# runner's LAN IP, then a real off-machine UDP DNS query to 8.8.8.8. Comparing
-# the columns tells us whether the new rule matches the host's own IP for UDP,
-# or whether Seatbelt never blocked UDP egress at all. Informational only.
-diagnose_udp() {
-  printf '\n----- net-deny-udp diagnostics -----\n'
-  local probe="$STUBDIR/udp_probe.py"
-  cat >"$probe" <<'PROBE'
-import socket, struct, sys
-mode, host, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
-token = b"slop-udp-probe"
-# Minimal DNS query for example.com (A record), so 8.8.8.8 sends a reply.
-dns_query = (struct.pack(">HHHHHH", 0x5107, 0x0100, 1, 0, 0, 0)
-             + b"".join(bytes([len(label)]) + label.encode() for label in "example.com".split("."))
-             + b"\x00" + struct.pack(">HH", 1, 1))
-payload = dns_query if port == 53 else token
-try:
-    if mode == "tcp":
-        sock = socket.create_connection((host, port), timeout=3)
-        sock.close()
-        print("OPEN (tcp connected)")
-        sys.exit(0)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.settimeout(3)
-    if mode == "udp-connected":
-        sock.connect((host, port))
-        sock.send(payload)
-    else:
-        sock.sendto(payload, (host, port))
-    sock.recvfrom(65535)
-    print("OPEN (got a reply)")
-except socket.timeout:
-    print("no reply (sent, nothing came back)")
-except OSError as error:
-    print(f"BLOCKED ({error.strerror or error})")
-PROBE
-  local proxy_only='(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:9"))'
-  local with_loopback="${proxy_only}(allow network-outbound (remote ip \"localhost:*\"))"
-  local profile_name profile target mode
-  for profile_name in proxy-only +loopback; do
-    if [ "$profile_name" = proxy-only ]; then profile=$proxy_only; else profile=$with_loopback; fi
-    for target in "tcp $STUB_IP $STUB_PORT" "udp-connected $STUB_IP $UDP_PORT" \
-                  "udp-sendto $STUB_IP $UDP_PORT" "udp-connected 8.8.8.8 53" "udp-sendto 8.8.8.8 53"; do
-      # shellcheck disable=SC2086  # $target is deliberately split into mode/host/port
-      set -- $target
-      mode=$1
-      printf '  %-10s %-14s %-15s -> ' "$profile_name" "$mode" "$2:$3"
-      sandbox-exec -p "$profile" python3 "$probe" "$mode" "$2" "$3" 2>&1 | tail -n 1 || true
-    done
-  done
-  echo "  (unconfined control, 8.8.8.8 DNS):"
-  printf '  %-10s %-14s %-15s -> ' none udp-sendto 8.8.8.8:53
-  python3 "$probe" udp-sendto 8.8.8.8 53 2>&1 | tail -n 1 || true
-  printf -- '----- end diagnostics -----\n'
-}
-
 # Dump runner-specific state when net-allow fails. net-allow uses ALL_PROXY
 # (socks5h) for the http:// stub — curl ignores the uppercase HTTP_PROXY for
 # http URLs (httpoxy), so the path is: agent -> SOCKS5 proxy -> whitelisted
@@ -246,32 +172,34 @@ check jail "$JS" -q -- -c \
   "slop-oracle path-rw '$WORK' && slop-oracle path-hidden '$SECRET' && slop-oracle no-host-bin sudo"
 
 # --- macOS-specific extras (ADR-0006) ---
-# Non-proxy egress fails closed: a RAW TCP connect to the stub is denied by
-# Seatbelt even though -a whitelists it for the proxy path (ADR-0003).
-check net-deny-raw "$JS" -q -a "$STUB_IP" -- -c "slop-oracle net-deny-raw '$STUB_IP' '$STUB_PORT'"
-
-# UDP fails closed (ADR-0003 "UDP/raw"): UDP has no proxy path either, so a
-# datagram to the stub must be dropped by Seatbelt even with -a whitelisting it.
-# Positive control first (UNCONFINED, no Seatbelt, no host `timeout` dep): prove
-# the echo stub round-trips, so the confined "failed closed" below means denial,
-# not a dead stub.
-if python3 -c "
-import socket, sys
-sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); sock.settimeout(3)
-sock.sendto(b'slop-udp-control', ('${STUB_IP}', ${UDP_PORT}))
-try:
-    data, _ = sock.recvfrom(65535)
-except socket.timeout:
-    sys.exit(1)
-sys.exit(0 if data == b'slop-udp-control' else 1)
-"; then
-  echo "PASS udp-control: UDP echo stub round-trips unconfined"
+# Non-proxy egress fails closed (ADR-0003 "UDP/raw"): a program that ignores
+# the proxy settings must not reach the internet, even for a host that -a
+# whitelists (the whitelist only opens the PROXY path). Target a real public
+# DNS server — see risk point 2 for why not the LAN stub.
+EGRESS_HOST=8.8.8.8
+# Positive controls, UNCONFINED: prove the runner can reach EGRESS_HOST over
+# both TCP and UDP, so a "no answer" in the jail means Seatbelt said no.
+if python3 - "$EGRESS_HOST" <<'CONTROL'
+import socket, struct, sys
+host = sys.argv[1]
+# TCP: just open a connection to the DNS port.
+socket.create_connection((host, 53), timeout=5).close()
+# UDP: ask "what is example.com?" and wait for any answer.
+question = (struct.pack(">HHHHHH", 0x5104, 0x0100, 1, 0, 0, 0)
+            + b"\x07example\x03com\x00" + struct.pack(">HH", 1, 1))
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.settimeout(5)
+sock.sendto(question, (host, 53))
+sock.recvfrom(4096)
+CONTROL
+then
+  echo "PASS egress-control: $EGRESS_HOST:53 reachable over TCP and UDP unconfined"
 else
-  echo "FAIL udp-control: stub not echoing unconfined — confined result meaningless"; fail=1
+  echo "FAIL egress-control: runner cannot reach $EGRESS_HOST:53 unconfined — CI infra problem; net-deny-raw/net-deny-dns results below are meaningless"
+  fail=1
 fi
-fail_before=$fail
-check net-deny-udp "$JS" -q -a "$STUB_IP" -- -c "slop-oracle net-deny-udp '$STUB_IP' '$UDP_PORT'"
-if [ "$fail" -ne "$fail_before" ]; then diagnose_udp; fi
+check net-deny-raw "$JS" -q -a "$EGRESS_HOST" -- -c "slop-oracle net-deny-raw '$EGRESS_HOST' 53"
+check net-deny-dns "$JS" -q -a "$EGRESS_HOST" -- -c "slop-oracle net-deny-dns '$EGRESS_HOST'"
 
 # TMPDIR redirect (HITL 2026-06-19): inside the jail $TMPDIR points into the
 # writable cfgDir, while /tmp is denied by (deny default). Single-quoted so

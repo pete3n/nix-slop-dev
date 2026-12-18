@@ -364,6 +364,8 @@ curl -s localhost:11435/api/tags | jq '.models[].name'
   Enforced by a systemd transient unit on Linux and by a userspace proxy
   plus Seatbelt on macOS. On both, loopback stays open (agents' own local
   servers, Local AI endpoints); everything off the machine is filtered.
+  (On macOS "loopback" also covers the Mac's own LAN address, since
+  Seatbelt cannot tell them apart; traffic still never leaves the machine.)
 - **Slop Env** — the dev environment a user enters when running an agent or
 `jail-shell`: one Slop Env = one Jail + one Sandbox.
 - **Account** — one authentication identity an agent runs under (an OAuth
