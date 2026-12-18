@@ -53,7 +53,7 @@ jobs:
             # (e.g. [self-hosted, linux, arm64]) if you run your own builder.
             runs-on: ubuntu-24.04-arm
           - system: aarch64-darwin
-            runs-on: macos-14
+            runs-on: macos-15
           # No x86_64-darwin (Intel Mac) entry: nixpkgs dropped that
           # platform in 26.11, so this flake no longer builds for it.
     steps:
