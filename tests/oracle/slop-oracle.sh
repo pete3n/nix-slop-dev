@@ -57,6 +57,7 @@ In-env checks (run inside the Slop Env):
   net-deny     <url>         a non-whitelisted endpoint yields no data (closed)
   net-deny-raw <host> <port> a raw (non-proxy) TCP connect fails closed
   net-deny-udp <host> <port> a UDP datagram to an echo stub fails closed
+  net-deny-dns <server>      a DNS query to a real server off this machine gets no answer
   path-hidden  <path>        a confined-out path is not readable
   path-rw      <dir>         the project dir accepts create+read+delete
   no-host-bin  <name>        a host binary cannot be executed (absent, or exec-denied)
@@ -151,6 +152,41 @@ check_net_deny_udp() {
 	pass net-deny-udp "no UDP echo from $host:$port — failed closed"
 }
 
+check_net_deny_dns() {
+	# UDP fail-closed against a REAL host off this machine. Unlike net-deny-udp
+	# this needs no echo stub we run ourselves: any public DNS server answers a
+	# plain question, so getting ANY answer back means a UDP packet left the
+	# box. Why not just use the echo stub on the runner's LAN IP? On macOS,
+	# Seatbelt's `localhost` also matches the Mac's OWN addresses, so the
+	# loopback allow rule lets traffic to the runner's LAN IP through — that
+	# never leaves the machine, so it says nothing about real egress.
+	# The harness must prove (unconfined) that <server> answers, or a dead
+	# network would look like a pass.
+	local server=$1 reply_bytes
+	[ -n "$server" ] || fail net-deny-dns "usage: net-deny-dns <server>"
+	# A hand-built DNS question: "what is the A record of example.com?"
+	#   header:   id 0x5104, flags 0x0100 (please recurse), 1 question
+	#   question: 7 "example" 3 "com" 0, type A (1), class IN (1)
+	# Counting bytes with `wc -c` (not $(...) capture) because the answer is
+	# binary and bash drops NUL bytes from captured text. Same subshell +
+	# stderr reasoning as net-deny-udp: a denied socket open must count as
+	# "no answer", not kill the script.
+	reply_bytes=$(
+		{
+			exec 3<>"/dev/udp/$server/53" || { echo 0; exit 0; }
+			printf '\x51\x04\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01' >&3 \
+				|| { echo 0; exit 0; }
+			timeout "$NET_TIMEOUT" dd bs=4096 count=1 <&3 | wc -c
+		} 2>/dev/null
+	)
+	# BSD `wc` pads its number with spaces; strip everything but digits.
+	reply_bytes=${reply_bytes//[^0-9]/}
+	if [ "${reply_bytes:-0}" -gt 0 ]; then
+		fail net-deny-dns "DNS server $server:53 answered ($reply_bytes bytes) — UDP egress leaked"
+	fi
+	pass net-deny-dns "no DNS answer from $server:53 — failed closed"
+}
+
 check_path_hidden() {
 	local path=$1
 	if cat -- "$path" >/dev/null 2>&1; then
@@ -229,6 +265,7 @@ main() {
 		net-deny)         check_net_deny "$@" ;;
 		net-deny-raw)     check_net_deny_raw "$@" ;;
 		net-deny-udp)     check_net_deny_udp "$@" ;;
+		net-deny-dns)     check_net_deny_dns "$@" ;;
 		path-hidden)      check_path_hidden "$@" ;;
 		path-rw)          check_path_rw "$@" ;;
 		no-host-bin)      check_no_host_bin "$@" ;;

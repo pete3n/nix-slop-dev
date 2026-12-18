@@ -38,7 +38,8 @@ between platforms.
 | `net-allow <url>` | #2 allow-connects | in-env |
 | `net-deny <url>` | #1 deny-closed (no data transfers) | in-env |
 | `net-deny-raw <host> <port>` | non-proxy raw TCP fails closed (macOS; bonus on Linux) | in-env |
-| `net-deny-udp <host> <port>` | non-proxy UDP fails closed, via an echo stub (macOS; bonus on Linux) | in-env |
+| `net-deny-udp <host> <port>` | non-proxy UDP fails closed, via an echo stub (bonus on Linux) | in-env |
+| `net-deny-dns <server>` | non-proxy UDP fails closed: a DNS question to a real server gets no answer (macOS) | in-env |
 | `violation-logged <pattern>` | #3 violation recorded | host (post-run) |
 | `path-hidden <path>` | #4 confined-out path invisible | in-env |
 | `path-rw <dir>` | #5 project dir read-write | in-env |
@@ -51,7 +52,11 @@ return 0 and silently drops egress.
 
 Network assertions always target a **local stub** (a second `nixosTest` node, a
 loopback listener, or the qemu host at `10.0.2.2`), never a real internet host,
-so the suite is hermetic and cannot flake on network.
+so the suite is hermetic and cannot flake on network. One exception: on macOS,
+`net-deny-raw` and `net-deny-dns` aim at `8.8.8.8:53`, because Seatbelt treats
+the Mac's own LAN IP as `localhost` and no on-machine stub can stand in for
+"off the machine". An unconfined control runs first, so an offline runner
+FAILs loudly instead of passing.
 
 ## Running each layer
 
@@ -135,11 +140,12 @@ header also lists its risk points; summary:
 - Start with **Fedora** — that's where the SELinux `/nix`-label HITL bugs lived.
 
 **macOS (`bash ci/macos-functional.sh` on a mac):**
-- The stubs listen on the runner's LAN IP, not loopback: loopback is open
-  inside the Sandbox, so only an off-loopback address exercises the proxy.
-- `net-deny-raw` / `net-deny-udp` assume Seatbelt treats only loopback
-  addresses as `localhost`, so a direct connect to the host's own LAN IP is
-  still denied.
+- The HTTP stub listens on the runner's LAN IP, not loopback, so the proxy
+  checks see a host that is not on the proxy's loopback list.
+- Seatbelt's `localhost` also matches the Mac's own LAN IP (measured on
+  macos-15 and macos-26), so a direct, non-proxy connect to that stub is
+  allowed. That is why `net-deny-raw` / `net-deny-dns` target `8.8.8.8:53`
+  instead, behind an unconfined `egress-control` check.
 
 ## Open work (TDD-able units)
 

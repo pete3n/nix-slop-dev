@@ -52,7 +52,7 @@ These are the per-platform additions ADR-0006 calls out explicitly.
 | Behaviour | Platform | Covered by | Status |
 |---|---|---|---|
 | Raw (non-proxy) TCP fails closed | macOS (bonus on Linux) | `net-deny-raw` in `macos-functional.sh` | ✅ verified on aarch64-darwin |
-| **UDP** fails closed | macOS | `net-deny-udp` (echo stub) in `macos-functional.sh` | ✅ verified on aarch64-darwin (Seatbelt denies the UDP connect) |
+| **UDP** fails closed | macOS | `net-deny-dns` (DNS question to `8.8.8.8`) in `macos-functional.sh` | ✅ verified on aarch64-darwin (Seatbelt denies the UDP connect); target moved off the LAN echo stub in 2026-12, see below |
 | `--wl-add` **persists** to next launch | Linux | `sandbox-functional.nix` (`--wl-add` → re-probe) | ✅ |
 | `--wl-add` **live-updates a running** unit | Linux | `sandbox-wl-live-update.nix` (deny-at-launch → live `set-property` → reach, same unit) | ✅ |
 | `--wl-add` **persists** to next launch | macOS | `macos-functional.sh` (wl-add-persists) | ✅ verified on aarch64-darwin |
@@ -173,6 +173,15 @@ three fix iterations; budget the same here.
   stub was alive, so the "failed closed" is denial, not a dead stub. Probe
   mechanics were also verified on Linux (reachable → leaked; dead/denied →
   failed closed).
+- **2026-12 update**: opening loopback on every port (for newer opencode's
+  local server) made the LAN echo stub reachable, because Seatbelt's
+  `localhost` also matches the Mac's own LAN IP. A side-by-side probe on
+  macos-15 and macos-26 showed UDP and raw TCP to the LAN IP open, while
+  `8.8.8.8` stayed blocked under both the old and new rules — so no real
+  egress was opened. The macOS check is now `net-deny-dns` against
+  `8.8.8.8:53` (any answer = leak), and `net-deny-raw` aims at the same
+  host, both behind an unconfined `egress-control`. `net-deny-udp` stays in
+  the oracle for Linux.
 - **Probe design notes** (bugs found + fixed while building it): socket I/O runs
   in a subshell because a refused `exec 3<>/dev/udp/...` is a *fatal* redirection
   error; and the reply is read with `dd bs=… count=1` (one datagram per read())
