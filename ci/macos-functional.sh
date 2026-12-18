@@ -140,10 +140,11 @@ check() {
 # Dump runner-specific state when net-allow fails. net-allow uses ALL_PROXY
 # (socks5h) for the http:// stub — curl ignores the uppercase HTTP_PROXY for
 # http URLs (httpoxy), so the path is: agent -> SOCKS5 proxy -> whitelisted
-# host. This is green on x86_64-darwin and on the aarch64 macos-15 runner but
-# fails on the aarch64 macos-26 runner, so capture arch/OS, stub liveness, the
-# jail proxy env, a verbose curl through the proxy, and the proxy's own
-# forward/deny log to show which leg broke. Only runs on failure.
+# host. This is green on the aarch64 macos-15 runner (and was on the
+# now-dropped x86_64-darwin) but fails on the aarch64 macos-26 runner, so
+# capture arch/OS, stub liveness, the jail proxy env, a verbose curl
+# through the proxy, and the proxy's own forward/deny log to show which
+# leg broke. Only runs on failure.
 diagnose_allow() {
   printf '\n----- net-allow failure diagnostics -----\n'
   echo "## arch / macOS"; uname -m; sw_vers 2>/dev/null || true

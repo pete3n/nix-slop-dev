@@ -54,9 +54,8 @@ jobs:
             runs-on: ubuntu-24.04-arm
           - system: aarch64-darwin
             runs-on: macos-14
-          # x86_64-darwin (Intel) — uncomment if you still ship it.
-          # - system: x86_64-darwin
-          #   runs-on: macos-13
+          # No x86_64-darwin (Intel Mac) entry: nixpkgs dropped that
+          # platform in 26.11, so this flake no longer builds for it.
     steps:
       - uses: actions/checkout@v7
 

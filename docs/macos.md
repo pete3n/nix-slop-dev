@@ -6,6 +6,10 @@ for both the Sandbox and the Jail (see [ADR-0001](adr/0001-seatbelt-only-on-maco
 it ships with macOS and runs daemonless and unprivileged, so unlike the
 NixOS path there is no sudoers or audit-daemon setup.
 
+Only Apple Silicon Macs (`aarch64-darwin`) are supported. Intel Macs
+(`x86_64-darwin`) are not: Apple has stopped supporting the platform and
+nixpkgs dropped it as of 26.11, so this flake no longer builds for it.
+
 ## Install Nix
 
 Use either the [official Nix installer](https://nix.dev/install-nix)
@@ -48,7 +52,7 @@ Import the module from this flake and enable it:
 
   outputs = { nix-darwin, nix-slop-dev, ... }: {
     darwinConfigurations.<your-host> = nix-darwin.lib.darwinSystem {
-      system = "aarch64-darwin";  # or "x86_64-darwin"
+      system = "aarch64-darwin";
       modules = [
         nix-slop-dev.darwinModules.sandboxed
         {
