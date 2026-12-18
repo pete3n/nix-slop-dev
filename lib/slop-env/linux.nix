@@ -40,6 +40,12 @@ let
       extraCombinators ? [ ],
       extraShellHook ? "",
       extraSandboxedEnvForwards ? [ ],
+      # Extra Claude settings.json keys (e.g. { editorMode = "vim"; }), merged
+      # over the profile defaults. settings.json is written read-only into the
+      # jail, so anything Claude would normally save there (/config, /vim)
+      # can't persist at runtime — declare it here instead. The default {}
+      # leaves the generated settings byte-identical. Claude profile only.
+      extraClaudeSettings ? { },
       # ADR-0014 per-Account credential isolation. `accounts` is the closed,
       # Nix-declared registry ({ <name> = { type = "oauth"|"apikey"; keyFile?; }; });
       # `defaultAccount` is the project default selected when no launch-time
@@ -48,6 +54,10 @@ let
       accounts ? { },
       defaultAccount ? null,
     }:
+    # Other profiles have their own settings formats and would silently drop
+    # these keys, so refuse instead of pretending they were applied.
+    assert lib.assertMsg (extraClaudeSettings == { } || agent.name == "claude")
+      "slopEnv (linux): extraClaudeSettings only applies to the claude agent profile, not '${agent.name}'.";
     # Profiles that supply their own Linux builder (e.g. pi) take it; Claude is
     # the built-in default path below, kept byte-identical (ADR-0009).
     if agent ? mkLinuxBins then
@@ -81,7 +91,13 @@ let
     else
       let
         claudeMd = agent.mkContext { inherit agentMdFile rulesDir; };
-        claudeSettings = agent.settings;
+        # Skip the decode/re-encode when nothing is added, so the default
+        # derivation stays byte-identical to the pre-option output.
+        claudeSettings =
+          if extraClaudeSettings == { } then
+            agent.settings
+          else
+            builtins.toJSON (lib.recursiveUpdate (builtins.fromJSON agent.settings) extraClaudeSettings);
 
         jailCombinators =
           (agent.mkJailCombinators (

@@ -37,6 +37,12 @@ let
       extraCombinators ? [ ],
       extraShellHook ? "",
       extraSandboxedEnvForwards ? [ ],
+      # Extra Claude settings.json keys (e.g. { editorMode = "vim"; }), merged
+      # over the profile defaults. settings.json is written read-only into the
+      # jail, so anything Claude would normally save there (/config, /vim)
+      # can't persist at runtime — declare it here instead. The default {}
+      # leaves the generated settings byte-identical. Claude profile only.
+      extraClaudeSettings ? { },
       # ADR-0014 per-Account credential isolation is Linux-only in this pass
       # (macOS OAuth is keychain-single-slot — see the ADR's platform
       # asymmetry). These args are accepted so a cross-platform template still
@@ -48,6 +54,10 @@ let
     # them. Empty `accounts` is the no-Account path and stays byte-identical.
     assert lib.assertMsg (accounts == { })
       "slopEnv (darwin): per-Account credential isolation (ADR-0014) is not implemented on macOS in this pass; declare `accounts` only on Linux (e.g. gate on pkgs.stdenv.isLinux for a cross-platform config).";
+    # Other profiles have their own settings formats and would silently drop
+    # these keys, so refuse instead of pretending they were applied.
+    assert lib.assertMsg (extraClaudeSettings == { } || agent.name == "claude")
+      "slopEnv (darwin): extraClaudeSettings only applies to the claude agent profile, not '${agent.name}'.";
     # Profiles that supply their own Darwin builder take it; Claude is the
     # built-in default path below (ADR-0009). Profiles without a Darwin builder
     # (e.g. pi) are rejected with a clear message rather than misbuilt.
@@ -81,7 +91,13 @@ let
     else
       let
         claudeMd = agent.mkContext { inherit agentMdFile rulesDir; };
-        claudeSettings = agent.settings;
+        # Skip the decode/re-encode when nothing is added, so the default
+        # derivation stays byte-identical to the pre-option output.
+        claudeSettings =
+          if extraClaudeSettings == { } then
+            agent.settings
+          else
+            builtins.toJSON (lib.recursiveUpdate (builtins.fromJSON agent.settings) extraClaudeSettings);
 
         # nix-darwin's /etc/bashrc and /etc/zshenv source a hard-coded
         # /nix/store/.../set-environment path baked at activation time to
