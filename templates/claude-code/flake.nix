@@ -58,6 +58,10 @@
               # Add your project's packages and env here
               # projectPkgs = [ hunk worktrunk pkgs.lua-language-server pkgs.stylua ];
               # projectEnv = { FOO = "bar"; };
+
+              # Claude settings.json is generated read-only, so changes made with
+              # /config don't persist. Declare them here instead, e.g.:
+              # extraClaudeSettings = { editorMode = "vim"; };
             };
         }
       );
