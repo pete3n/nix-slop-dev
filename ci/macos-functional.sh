@@ -230,6 +230,9 @@ boot_check() {
   local name=$1 launcher=$2 sig=$3; shift 3
   local logf; logf=$(mktemp)
   printf '\n========== boot:%s ==========\n' "$name"
+  # Remember when this agent started, so on failure we can show only the
+  # Seatbelt denials it caused (earlier checks deliberately trigger some).
+  local started_at; started_at=$(date '+%Y-%m-%d %H:%M:%S')
   ( cd "$WORK" && ANTHROPIC_API_KEY=slop-ci-dummy "$launcher" "$@" ) >"$logf" 2>&1 &
   local pid=$!
   ( sleep 20; kill -TERM "$pid" 2>/dev/null; sleep 2; kill -KILL "$pid" 2>/dev/null ) &
@@ -238,7 +241,22 @@ boot_check() {
   kill "$killer" 2>/dev/null || true
   tail -n 25 "$logf"
   if grep -qiE "$sig" "$logf"; then
-    echo "FAIL boot:$name — sandbox denied a config-dir write during boot"; fail=1
+    # EPERM also comes back when Seatbelt blocks a direct network connect
+    # (anything that bypasses the proxy, including other localhost ports).
+    # Bun reports that as "Transport: EPERM ... url or port", so name it
+    # correctly instead of blaming the config dir.
+    if grep -qiE 'Transport:|typo in the url or port' "$logf"; then
+      echo "FAIL boot:$name — sandbox denied a network connection during boot"
+    else
+      echo "FAIL boot:$name — sandbox denied a config-dir write during boot"
+    fi
+    fail=1
+    # Show exactly what Seatbelt blocked while this agent ran (destination
+    # address for network denials, path for file denials).
+    echo "  ## Seatbelt denials since $started_at"
+    /usr/bin/log show --style compact --start "$started_at" \
+      --predicate 'eventMessage CONTAINS "deny(1) network-outbound" OR eventMessage CONTAINS "deny(1) file-write"' \
+      2>/dev/null | grep 'Sandbox:' | tail -n 20 || echo "  (none found in the unified log)"
   else
     echo "PASS boot:$name — reached config bootstrap with no sandbox-denied write"
   fi
