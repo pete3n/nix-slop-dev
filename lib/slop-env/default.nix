@@ -57,7 +57,7 @@ let
   };
 
   perOs =
-    if pkgs.stdenv.isDarwin then
+    if pkgs.stdenv.hostPlatform.isDarwin then
       import ./darwin.nix {
         inherit
           pkgs

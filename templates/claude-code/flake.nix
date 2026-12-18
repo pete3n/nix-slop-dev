@@ -2,7 +2,7 @@
   description = "Project development environment with jailed Claude Code";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nix-slop-dev.url = "github:pete3n/nix-slop-dev";
   };
 
@@ -15,7 +15,6 @@
       ];
       darwinSystems = [
         "aarch64-darwin"
-        "x86_64-darwin"
       ];
       allSystems = linuxSystems ++ darwinSystems;
       forAllSystems = nixpkgs.lib.genAttrs allSystems;
