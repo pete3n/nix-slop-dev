@@ -362,7 +362,8 @@ curl -s localhost:11435/api/tags | jq '.models[].name'
 - **Sandbox** — the network-confinement boundary: a per-invocation host
   whitelist plus violation alerting. Created by the `sandboxed` wrapper.
   Enforced by a systemd transient unit on Linux and by a userspace proxy
-  pinned to loopback by Seatbelt on macOS.
+  plus Seatbelt on macOS. On both, loopback stays open (agents' own local
+  servers, Local AI endpoints); everything off the machine is filtered.
 - **Slop Env** — the dev environment a user enters when running an agent or
 `jail-shell`: one Slop Env = one Jail + one Sandbox.
 - **Account** — one authentication identity an agent runs under (an OAuth
@@ -409,10 +410,12 @@ combinator. Paths outside the allow list are invisible.
 The **Sandbox** cannot live in SBPL alone: the parser structurally
 rejects per-IP rules (spike 07 / [ADR-0003](docs/adr/0003-macos-sandbox-via-userspace-proxy.md)).
 Instead the wrapper spawns a userspace proxy (HTTP `CONNECT` + SOCKS5)
-that reads the host whitelist, and pins the agent's outbound socket
-authority to that proxy's loopback port via Seatbelt. The agent sees
+that reads the host whitelist, and Seatbelt denies every outbound
+connection that leaves the machine except through that proxy. The agent sees
 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` pointing at `127.0.0.1:<port>`;
-anything that ignores the env vars hits Seatbelt's deny and fails closed.
+anything off-machine that ignores the env vars hits Seatbelt's deny and fails
+closed. Loopback (`127.0.0.1` / `::1`) is open on every port, as on Linux, so
+agents can reach their own local servers and Local AI endpoints.
 Violations surface from both the unified log (Seatbelt denials) and the
 proxy's own log (whitelist misses).
 

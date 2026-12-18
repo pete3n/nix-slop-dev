@@ -73,6 +73,7 @@ let
         (allow default)
         (deny network-outbound)
         (allow network-outbound (remote ip "localhost:__PROXYPORT__"))
+        (allow network-outbound (remote ip "localhost:*"))
         (deny file-write*)
       '';
     };
@@ -84,6 +85,7 @@ let
         (allow default)
         (deny network-outbound)
         (allow network-outbound (remote ip "localhost:__PROXYPORT__"))
+        (allow network-outbound (remote ip "localhost:*"))
       '';
     };
 
@@ -117,6 +119,21 @@ let
         expected = true;
       };
 
+    # Loopback must stay reachable on every port (agents' own local
+    # servers, Local AI endpoints), and the rule must come after the
+    # network deny or the deny would shadow it.
+    testAllowsLoopbackAfterNetworkDeny =
+      let
+        profile = mkSandboxProfile { proxyPort = 8080; };
+        loopbackRule = ''(allow network-outbound (remote ip "localhost:*"))'';
+        offsetOf = needle: lib.strings.stringLength (builtins.head (lib.splitString needle profile));
+      in
+      {
+        expr =
+          lib.hasInfix loopbackRule profile && offsetOf "(deny network-outbound)" < offsetOf loopbackRule;
+        expected = true;
+      };
+
     testProxyPortSubstitution = {
       expr = {
         low = lib.hasInfix ''(allow network-outbound (remote ip "localhost:8080"))'' (mkSandboxProfile {
@@ -147,6 +164,7 @@ let
         (allow default)
         (deny network-outbound)
         (allow network-outbound (remote ip "localhost:8080"))
+        (allow network-outbound (remote ip "localhost:*"))
       '';
     };
 
@@ -166,6 +184,7 @@ let
         (allow default)
         (deny network-outbound)
         (allow network-outbound (remote ip "localhost:8080"))
+        (allow network-outbound (remote ip "localhost:*"))
         (deny file-write*)
         (allow file-write* (subpath "/tmp"))
       '';
