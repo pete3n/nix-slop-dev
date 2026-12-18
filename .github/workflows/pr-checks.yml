@@ -110,7 +110,7 @@ jobs:
       # system and cross-evaluates the others, failing on the first eval or
       # build regression. Does NOT touch `functionalTests` (non-standard output).
       - name: nix flake check
-        run: nix flake check -L
+        run: nix flake check -L --keep-going
 
       # Pin the check closures as GC roots before the post-run cache save.
       #
