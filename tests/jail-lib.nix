@@ -6,7 +6,7 @@
 # The library is pure Nix. Iterating during TDD:
 #   nix-build tests/jail-lib.nix \
 #     --arg pkgs '(import <nixpkgs> {})' --arg lib '(import <nixpkgs> {}).lib'
-# In CI it is consumed via flake checks.{aarch64,x86_64}-darwin.jail-lib.
+# In CI it is consumed via flake checks.aarch64-darwin.jail-lib.
 #
 # Live `sandbox-exec -f` profile load remains HITL per spike methodology;
 # tests here cover the pure SBPL-fragment + preflight + env emission only.

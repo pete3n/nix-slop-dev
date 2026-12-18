@@ -7,7 +7,7 @@
 # This file iterates during TDD:
 #   nix-build tests/sandboxed-darwin.nix \
 #     --arg pkgs '(import <nixpkgs> {})' --arg lib '(import <nixpkgs> {}).lib'
-# In CI it is consumed via flake checks.{aarch64,x86_64}-darwin.sandboxed-darwin.
+# In CI it is consumed via flake checks.aarch64-darwin.sandboxed-darwin.
 #
 # Live `sandbox-exec -f` profile load + actual jail enforcement remain HITL
 # per spike methodology; tests here cover the pure profile-rendering layer.

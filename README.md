@@ -38,8 +38,8 @@ Status badges reflect the latest `main` functional-CI run.
 
 | OS                 | Version                          | Status |
 |--------------------|----------------------------------|--------|
-| NixOS              | 26.05                            | [![nixos](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pete3n/nix-slop-dev/badges/nixos.json)](https://github.com/pete3n/nix-slop-dev/actions/workflows/functional.yml) |
-| macOS (nix-darwin) | macOS 15 & 26 / nix-darwin 26.05 | [![macos](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pete3n/nix-slop-dev/badges/macos.json)](https://github.com/pete3n/nix-slop-dev/actions/workflows/functional.yml) |
+| NixOS              | 26.11                           | [![nixos](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pete3n/nix-slop-dev/badges/nixos.json)](https://github.com/pete3n/nix-slop-dev/actions/workflows/functional.yml) |
+| macOS (nix-darwin, Apple Silicon only) | macOS 15 & 26 / nix-darwin 26.11 | [![macos](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pete3n/nix-slop-dev/badges/macos.json)](https://github.com/pete3n/nix-slop-dev/actions/workflows/functional.yml) |
 | Ubuntu             | 26.04                            | [![ubuntu](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pete3n/nix-slop-dev/badges/ubuntu.json)](https://github.com/pete3n/nix-slop-dev/actions/workflows/functional.yml) |
 | Debian             | 13                               | [![debian](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pete3n/nix-slop-dev/badges/debian.json)](https://github.com/pete3n/nix-slop-dev/actions/workflows/functional.yml) |
 | Fedora             | 44                               | [![fedora](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/pete3n/nix-slop-dev/badges/fedora.json)](https://github.com/pete3n/nix-slop-dev/actions/workflows/functional.yml) |
@@ -391,6 +391,9 @@ Hardening sits in `nixosModules.sandboxed` — see
 [docs/nixos.md](docs/nixos.md) for the module options.
 
 ### macOS (with nix-darwin)
+Apple Silicon (`aarch64-darwin`) only — Intel Macs (`x86_64-darwin`) are
+not supported, since nixpkgs dropped that platform in 26.11.
+
 macOS has no systemd and no bubblewrap, so both boundaries land on
 Seatbelt (`sandbox-exec` profiles). Seatbelt is daemonless and runs as
 the calling user.

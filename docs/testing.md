@@ -6,7 +6,8 @@ for the rationale and trade-offs):
 - **Eval/contract layer** — fast, hermetic checks under `nix flake check`
   (lib-shape contracts, the Seatbelt-profile / jail-combinator generators, the
   Go `sandbox-proxy` unit tests, the `setup-linux` fixture sims, template drv
-  byte-equality). Gates every PR, on all four systems.
+  byte-equality). Gates every PR, on all three systems (x86_64-linux,
+  aarch64-linux, aarch64-darwin).
 - **Functional layer** — boots real systems and exercises actual enforcement
   (systemd `IPAddressDeny`, bubblewrap, auditd, Seatbelt). Does **not** gate
   PRs; runs on merge-to-main, nightly, manual dispatch, and release tags.
@@ -72,6 +73,12 @@ bash ci/distro-e2e.sh fedora     # or debian | ubuntu
 bash ci/macos-functional.sh
 ```
 
+The four `template-*-drv` checks pin each template's x86_64-linux dev-shell
+derivation hash, so they go red whenever a template or its inputs change
+(including a nixpkgs bump). After an intentional change, refresh the pins
+with `ci/update-template-drv-hashes.sh` and review `git diff tests/` — a hash
+you didn't expect to move is a regression.
+
 Functional coverage is **x86_64-linux only** by design; the enforcement
 primitives are arch-independent, so aarch64 stays eval-level (ADR-0006).
 
@@ -79,7 +86,8 @@ primitives are arch-independent, so aarch64 stays eval-level (ADR-0006).
 
 - [`.github/workflows/pr-checks.yml`](../.github/workflows/pr-checks.yml) —
   `nix flake check` matrix (x86_64-linux, aarch64-linux, aarch64-darwin; Intel
-  darwin commented). Make these required status checks for merge.
+  darwin is unsupported as of nixpkgs 26.11). Make these required status
+  checks for merge.
 - [`.github/workflows/functional.yml`](../.github/workflows/functional.yml) —
   the heavy matrix on push-to-main / nightly / dispatch / `v*` tags. Require it
   on tags so a release can't ship red.

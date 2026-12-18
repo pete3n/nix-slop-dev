@@ -66,7 +66,7 @@ These are the per-platform additions ADR-0006 calls out explicitly.
 
 | ADR-0006 consequence | Backing test | Status |
 |---|---|---|
-| aarch64 is eval-everywhere, functional on x86_64 only | `functionalTests` keyed `x86_64-linux` only; eval `checks` on all four systems | ✅ |
+| aarch64 is eval-everywhere, functional on x86_64 only | `functionalTests` keyed `x86_64-linux` only; eval `checks` on all three systems (x86_64-darwin dropped with nixpkgs 26.11) | ✅ |
 | CI is two-cadence (eval gates PRs; functional on merge/nightly/tag) | `pr-checks.yml` (eval) + `functional.yml` (matrix) | ✅ |
 | Exported templates tested functionally, not just drv byte-eq | `template-functional.nix` (both templates' jails + nvim tooling on PATH) | ✅ |
 | nvim template asserts lua tooling / headless plumbing in jail | `template-functional.nix` (`lua-language-server`/`stylua`/`busted`) | ✅ |

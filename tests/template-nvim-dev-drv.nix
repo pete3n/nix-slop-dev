@@ -42,5 +42,6 @@ else
       expected: ${expectedDrv}
       actual:   ${actualDrv}
     If the change was intentional, update
-    tests/template-nvim-dev-drv.expected with the new hash.
+    tests/template-nvim-dev-drv.expected with the new hash
+    (ci/update-template-drv-hashes.sh refreshes all four).
   ''

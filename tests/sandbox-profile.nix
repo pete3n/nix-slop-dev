@@ -4,7 +4,7 @@
 # The profile generator is a pure Nix function. Iterating during TDD:
 #   nix-build tests/sandbox-profile.nix \
 #     --arg pkgs '(import <nixpkgs> {})' --arg lib '(import <nixpkgs> {}).lib'
-# In CI it is consumed via flake checks.{aarch64,x86_64}-darwin.
+# In CI it is consumed via flake checks.aarch64-darwin.
 #
 # Live `sandbox-exec -f` profile load is HITL per the spike's methodology
 # and is not covered here.

@@ -34,5 +34,6 @@ else
       expected: ${expectedDrv}
       actual:   ${actualDrv}
     If the change to the template was intentional, update
-    tests/template-claude-code-drv.expected with the new hash.
+    tests/template-claude-code-drv.expected with the new hash
+    (ci/update-template-drv-hashes.sh refreshes all four).
   ''
