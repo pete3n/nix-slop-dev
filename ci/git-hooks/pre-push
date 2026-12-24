@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Block a push when a pinned template hash (tests/template-*-drv.expected) is
+# stale. Merges cause this easily: one side edits a template, the other side
+# re-pins the hashes, and git sees no conflict.
+#
+# This runs before a push, not before a commit, because git skips the
+# pre-commit hook for merges that have no conflicts.
+#
+# Enable it once per clone:  git config core.hooksPath ci/git-hooks
+# Skip it for one push:      git push --no-verify
+
+set -euo pipefail
+
+repo_root=$(git rev-parse --show-toplevel)
+# Git sets these for hooks. They would confuse the git commands Nix runs.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+templates=(claude-code nvim-dev pi-agent opencode)
+checked_commits=" "
+failed=0
+
+# Git sends one line on stdin for each ref in the push.
+while read -r _local_ref local_oid _remote_ref _remote_oid; do
+  # An all-zero id means the push deletes the remote ref.
+  [[ "$local_oid" =~ ^0+$ ]] && continue
+
+  # A tag can point at a tag object, but Nix needs the commit.
+  commit=$(git -C "$repo_root" rev-parse --verify --quiet "${local_oid}^{commit}") || continue
+  [[ "$checked_commits" == *" $commit "* ]] && continue
+  checked_commits+="$commit "
+
+  echo "pre-push: checking template hashes at ${commit:0:7}" >&2
+  for template in "${templates[@]}"; do
+    check="template-${template}-drv"
+    # Ask for the exact commit, so uncommitted files cannot change the answer.
+    # </dev/null stops Nix from eating the ref list on stdin.
+    flake_ref="git+file://${repo_root}?allRefs=1&rev=${commit}"
+    if eval_output=$(nix --extra-experimental-features 'nix-command flakes' \
+      eval --raw "${flake_ref}#checks.x86_64-linux.${check}.drvPath" 2>&1 </dev/null); then
+      continue
+    fi
+
+    failed=1
+    if grep -q 'template byte-equality regressed' <<<"$eval_output"; then
+      echo "  stale hash: tests/${check}.expected" >&2
+    else
+      echo "  could not evaluate ${check}:" >&2
+      tail -n 15 <<<"$eval_output" | sed 's/^/    /' >&2
+    fi
+  done
+done
+
+if [ "$failed" -eq 1 ]; then
+  cat >&2 <<'MESSAGE'
+
+pre-push: push blocked. For stale hashes:
+  1. ci/update-template-drv-hashes.sh
+  2. Review git diff tests/, then commit the new hashes.
+  3. Push again.
+To push anyway: git push --no-verify
+MESSAGE
+  exit 1
+fi
